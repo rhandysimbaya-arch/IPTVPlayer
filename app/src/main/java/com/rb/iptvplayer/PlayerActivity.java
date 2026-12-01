@@ -188,16 +188,20 @@ public class PlayerActivity extends AppCompatActivity {
         });
 
         playerView.setControllerVisibilityListener(
-                (PlayerView.ControllerVisibilityListener) visibility -> {
-                    boolean keep = searchBox.hasFocus() || searchBox.isPopupShowing()
-                            || tvKeyboard.getVisibility() == View.VISIBLE;
-                    topBar.setVisibility(visibility == View.VISIBLE || keep ? View.VISIBLE : View.GONE);
-                });
+                (PlayerView.ControllerVisibilityListener) visibility -> syncTopBar());
 
         WindowInsetsControllerCompat ic =
                 new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
         ic.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         ic.hide(WindowInsetsCompat.Type.systemBars());
+    }
+
+    /** Top search bar follows the player controls; it stays only while the keyboard or dropdown is open. */
+    private void syncTopBar() {
+        boolean busy = searchBox.isPopupShowing() || tvKeyboard.getVisibility() == View.VISIBLE;
+        boolean show = playerView.isControllerFullyVisible() || busy;
+        topBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) searchBox.clearFocus();
     }
 
     private int dp(int v) {
@@ -225,6 +229,7 @@ public class PlayerActivity extends AppCompatActivity {
         tvKeyboard.setVisibility(View.GONE);
         searchBox.dismissDropDown();
         tvKeyboard.post(this::updateDropdownHeight);
+        tvKeyboard.post(this::syncTopBar);
     }
 
     private void choose(Channel c) {
@@ -234,6 +239,7 @@ public class PlayerActivity extends AppCompatActivity {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(searchBox.getWindowToken(), 0);
         play(c, false);
+        playerView.postDelayed(this::syncTopBar, 300);
     }
 
     @Override
@@ -265,6 +271,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
         });
         play(current, false);
+        playerView.postDelayed(this::syncTopBar, 5500);
     }
 
     @Override

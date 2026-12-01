@@ -80,6 +80,7 @@ public class MainActivity extends AppCompatActivity implements HomeAdapter.Liste
     private boolean rebuilding = false;
     private boolean indeterminate = false;
     private String lastPhase = "";
+    private long lastListRefresh = 0;
 
     private final ActivityResultLauncher<String[]> openLauncher =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -264,6 +265,7 @@ public class MainActivity extends AppCompatActivity implements HomeAdapter.Liste
     @Override
     public void onProgress(String phase, int done, int total, int online) {
         progressBox.setVisibility(View.VISIBLE);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         boolean checking = phase.startsWith("Checking");
         if (!phase.equals(lastPhase)) {
             lastPhase = phase;
@@ -285,13 +287,18 @@ public class MainActivity extends AppCompatActivity implements HomeAdapter.Liste
             }
             progressText.setText(phase);
         }
-        RecyclerView.Adapter<?> a = list.getAdapter();
-        if (a != null) a.notifyDataSetChanged();
+        long now = System.currentTimeMillis();
+        if (now - lastListRefresh > 4000) {
+            lastListRefresh = now;
+            RecyclerView.Adapter<?> a = list.getAdapter();
+            if (a != null) a.notifyDataSetChanged();
+        }
     }
 
     @Override
     public void onDone(String summary) {
         lastPhase = "";
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         progressBox.setVisibility(View.GONE);
         rebuildSelectors();
         refresh();

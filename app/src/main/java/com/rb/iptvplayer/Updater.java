@@ -194,10 +194,14 @@ public class Updater {
         final int n = work.size();
         final AtomicInteger doneCount = new AtomicInteger();
         final AtomicInteger onlineCount = new AtomicInteger();
-        ExecutorService ex = Executors.newFixedThreadPool(48);
+        ExecutorService ex = Executors.newFixedThreadPool(threadCount());
         for (final Channel c : work) {
             ex.execute(() -> {
-                boolean ok = Checker.isOnline(c);
+                boolean ok = false;
+                try {
+                    ok = Checker.isOnline(c);
+                } catch (Throwable ignored) {
+                }
                 c.status = ok ? Channel.ONLINE : Channel.OFFLINE;
                 if (ok) onlineCount.incrementAndGet();
                 doneCount.incrementAndGet();
@@ -205,10 +209,36 @@ public class Updater {
         }
         ex.shutdown();
         progress("Checking channels…", 0, n, 0);
+        long lastSave = System.currentTimeMillis();
         while (!ex.awaitTermination(600, TimeUnit.MILLISECONDS)) {
             progress("Checking channels…", doneCount.get(), n, onlineCount.get());
+            if (System.currentTimeMillis() - lastSave > 20000) {
+                lastSave = System.currentTimeMillis();
+                try {
+                    onMain(() -> {
+                        ChannelStore.get(app).save();
+                        return null;
+                    });
+                } catch (Exception ignored) {
+                }
+            }
         }
         progress("Checking channels…", n, n, onlineCount.get());
+    }
+
+    /** Fewer parallel checks on small tablets / car head units so they don't run out of memory. */
+    private int threadCount() {
+        try {
+            android.app.ActivityManager am =
+                    (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am.isLowRamDevice()) return 6;
+            int mem = am.getMemoryClass();
+            if (mem >= 256) return 32;
+            if (mem >= 128) return 16;
+            return 8;
+        } catch (Throwable t) {
+            return 8;
+        }
     }
 
     private static void sort(List<Channel> list) {
