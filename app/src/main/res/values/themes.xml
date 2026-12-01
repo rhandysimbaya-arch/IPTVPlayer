@@ -2,7 +2,7 @@
     <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorPrimaryContainer">#1B3F8F</item>
+        <item name="colorPrimaryContainer">#5C0A10</item>
         <item name="colorOnPrimaryContainer">#DCE8FF</item>
         <item name="colorSecondary">@color/accent</item>
         <item name="colorSecondaryContainer">#2563EB</item>
