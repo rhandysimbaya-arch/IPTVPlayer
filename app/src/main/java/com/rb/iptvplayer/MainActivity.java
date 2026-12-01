@@ -11,11 +11,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.Menu;
-import android.view.MenuItem;
-import android.view.inputmethod.InputMethodManager;
+import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.TextView;
@@ -26,11 +26,10 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.res.ResourcesCompat;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-
-import androidx.core.content.res.ResourcesCompat;
 
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
@@ -44,35 +43,41 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MainActivity extends AppCompatActivity
-        implements ChannelAdapter.Listener, Updater.Listener {
+public class MainActivity extends AppCompatActivity implements HomeAdapter.Listener, Updater.Listener {
 
     private static final String KEY_ALL = "@all";
     private static final String KEY_FAV = "@fav";
+    private static final String KEY_RECENT = "@recent";
+    private static final int MAX_ROW = 60;
 
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<Channel> shown = new ArrayList<>();
 
     private ChannelStore store;
-    private ChannelAdapter adapter;
+    private HomeAdapter home;
+    private PosterAdapter grid;
+    private LinearLayoutManager homeLm;
+    private GridLayoutManager gridLm;
+    private RecyclerView list;
     private EditText search;
-    private ChipGroup chipGroup;
-    private View progressBox;
+    private ChipGroup chipGroup;      // phone layout
+    private LinearLayout navList;     // wide layout (sidebar)
+    private View progressBox, clearBtn, kbBtn;
     private LinearProgressIndicator progress;
     private TextView progressText, empty;
-    private View clearBtn, kbBtn;
     private TvKeyboardView tvKeyboard;
     private VoiceSearch voice;
     private boolean tvMode = true;
     private String selected = KEY_ALL;
-    private boolean rebuildingChips = false;
+    private boolean rebuilding = false;
     private boolean indeterminate = false;
     private String lastPhase = "";
 
@@ -92,11 +97,9 @@ public class MainActivity extends AppCompatActivity
         setContentView(R.layout.activity_main);
         store = ChannelStore.get(this);
 
-        setSupportActionBar((Toolbar) findViewById(R.id.toolbar));
-        if (getSupportActionBar() != null) getSupportActionBar().setTitle("RB IPTV");
-
         search = findViewById(R.id.search);
         chipGroup = findViewById(R.id.chipGroup);
+        navList = findViewById(R.id.navList);
         progressBox = findViewById(R.id.progressBox);
         progress = findViewById(R.id.progress);
         progressText = findViewById(R.id.progressText);
@@ -104,7 +107,27 @@ public class MainActivity extends AppCompatActivity
         clearBtn = findViewById(R.id.clearBtn);
         kbBtn = findViewById(R.id.kbBtn);
         tvKeyboard = findViewById(R.id.tvKeyboard);
+        list = findViewById(R.id.list);
 
+        homeLm = new LinearLayoutManager(this);
+        gridLm = new GridLayoutManager(this, getResources().getInteger(R.integer.grid_span));
+        home = new HomeAdapter(this);
+        grid = new PosterAdapter(shown, this, 0);
+        list.setLayoutManager(homeLm);
+        list.setAdapter(home);
+
+        // top-right buttons
+        findViewById(R.id.settingsBtn).setOnClickListener(
+                v -> startActivity(new Intent(this, SettingsActivity.class)));
+        findViewById(R.id.moreBtn).setOnClickListener(v -> {
+            PopupMenu pm = new PopupMenu(this, v);
+            pm.inflate(R.menu.main_menu);
+            pm.getMenu().removeItem(R.id.menu_settings);
+            pm.setOnMenuItemClickListener(item -> handleMenu(item.getItemId()));
+            pm.show();
+        });
+
+        // search: voice, TV keyboard, clear
         voice = new VoiceSearch(this, text -> setQuery(text));
         findViewById(R.id.micBtn).setOnClickListener(v -> voice.start());
         kbBtn.setOnClickListener(v -> {
@@ -142,12 +165,6 @@ public class MainActivity extends AppCompatActivity
                 hideKeyboard();
             }
         });
-
-        RecyclerView list = findViewById(R.id.list);
-        list.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new ChannelAdapter(shown, this);
-        list.setAdapter(adapter);
-
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {
@@ -164,20 +181,29 @@ public class MainActivity extends AppCompatActivity
             }
         });
 
-        chipGroup.setOnCheckedStateChangeListener((group, ids) -> {
-            if (rebuildingChips || ids.isEmpty()) return;
-            Chip c = group.findViewById(ids.get(0));
-            if (c != null) {
-                selected = (String) c.getTag();
-                refresh();
-            }
-        });
+        if (chipGroup != null) {
+            chipGroup.setOnCheckedStateChangeListener((group, ids) -> {
+                if (rebuilding || ids.isEmpty()) return;
+                Chip c = group.findViewById(ids.get(0));
+                if (c != null) {
+                    selected = (String) c.getTag();
+                    refresh();
+                }
+            });
+        }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 if (tvKeyboard.getVisibility() == View.VISIBLE) {
                     hideKeyboard();
+                    return;
+                }
+                if (!selected.equals(KEY_ALL) || search.getText().length() > 0) {
+                    setQuery("");
+                    selected = KEY_ALL;
+                    rebuildSelectors();
+                    refresh();
                     return;
                 }
                 new AlertDialog.Builder(MainActivity.this)
@@ -189,9 +215,32 @@ public class MainActivity extends AppCompatActivity
             }
         });
 
-        rebuildChips();
+        rebuildSelectors();
         refresh();
+    }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        tvMode = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("tv_keyboard", true);
+        search.setShowSoftInputOnFocus(!tvMode);
+        kbBtn.setVisibility(tvMode ? View.VISIBLE : View.GONE);
+        if (!tvMode) hideKeyboard();
+        Updater u = Updater.get(this);
+        u.setListener(this);
+        if (!u.isRunning()) progressBox.setVisibility(View.GONE);
+        rebuildSelectors();
+        refresh();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        Updater.get(this).setListener(null);
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
     }
 
     private void setQuery(String q) {
@@ -210,28 +259,6 @@ public class MainActivity extends AppCompatActivity
         tvKeyboard.setVisibility(View.GONE);
     }
 
-    @Override
-    protected void onStart() {
-        super.onStart();
-        tvMode = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("tv_keyboard", true);
-        search.setShowSoftInputOnFocus(!tvMode);
-        kbBtn.setVisibility(tvMode ? View.VISIBLE : View.GONE);
-        if (!tvMode) hideKeyboard();
-        Updater u = Updater.get(this);
-        u.setListener(this);
-        if (!u.isRunning()) {
-            progressBox.setVisibility(View.GONE);
-            rebuildChips();
-            refresh();
-        }
-    }
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        Updater.get(this).setListener(null);
-    }
-
     // ---------- update progress ----------
 
     @Override
@@ -240,7 +267,7 @@ public class MainActivity extends AppCompatActivity
         boolean checking = phase.startsWith("Checking");
         if (!phase.equals(lastPhase)) {
             lastPhase = phase;
-            rebuildChips();
+            rebuildSelectors();
             refresh();
         }
         if (checking && total > 0) {
@@ -258,14 +285,15 @@ public class MainActivity extends AppCompatActivity
             }
             progressText.setText(phase);
         }
-        adapter.notifyDataSetChanged();
+        RecyclerView.Adapter<?> a = list.getAdapter();
+        if (a != null) a.notifyDataSetChanged();
     }
 
     @Override
     public void onDone(String summary) {
         lastPhase = "";
         progressBox.setVisibility(View.GONE);
-        rebuildChips();
+        rebuildSelectors();
         refresh();
         toast(summary);
     }
@@ -283,9 +311,9 @@ public class MainActivity extends AppCompatActivity
         if (!Updater.get(this).isRunning()) progressBox.setVisibility(View.GONE);
     }
 
-    // ---------- list / filter ----------
+    // ---------- category selector (chips on phone, sidebar on wide screens) ----------
 
-    private void rebuildChips() {
+    private void rebuildSelectors() {
         Map<String, Integer> counts = new HashMap<>();
         int fav = 0;
         for (Channel c : store.all) {
@@ -296,12 +324,23 @@ public class MainActivity extends AppCompatActivity
         if (!selected.equals(KEY_ALL) && !selected.equals(KEY_FAV) && !counts.containsKey(selected)) {
             selected = KEY_ALL;
         }
-        rebuildingChips = true;
-        chipGroup.removeAllViews();
-        addChip("All (" + store.all.size() + ")", KEY_ALL);
-        addChip("★ Favorites (" + fav + ")", KEY_FAV);
-        for (String g : store.groups()) addChip(g + " (" + counts.get(g) + ")", g);
-        rebuildingChips = false;
+        List<String> groups = store.groups();
+
+        if (chipGroup != null) {
+            rebuilding = true;
+            chipGroup.removeAllViews();
+            addChip("All", KEY_ALL);
+            addChip("★ My List (" + fav + ")", KEY_FAV);
+            for (String g : groups) addChip(g, g);
+            rebuilding = false;
+        }
+        if (navList != null) {
+            navList.removeAllViews();
+            addNav(R.drawable.ic_home, "Home", KEY_ALL, store.all.size());
+            addNav(R.drawable.ic_add, "My List", KEY_FAV, fav);
+            addNavLabel("Categories");
+            for (String g : groups) addNav(CategoryStyle.icon(g), g, g, counts.get(g));
+        }
     }
 
     private void addChip(String label, String key) {
@@ -312,6 +351,64 @@ public class MainActivity extends AppCompatActivity
         chip.setTag(key);
         chipGroup.addView(chip);
         chip.setChecked(key.equals(selected));
+    }
+
+    private void addNavLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(13);
+        tv.setTextColor(0xFFF2F4F8);
+        tv.setTypeface(ResourcesCompat.getFont(this, R.font.poppins_semibold));
+        tv.setPadding(dp(12), dp(18), dp(12), dp(6));
+        navList.addView(tv);
+    }
+
+    private void addNav(int icon, String label, final String key, int count) {
+        boolean sel = key.equals(selected);
+        int tint = sel ? 0xFFFFFFFF : 0xFFB4B8C4;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackgroundResource(sel ? R.drawable.nav_selected_bg : R.drawable.nav_item_bg);
+        row.setClickable(true);
+        row.setFocusable(true);
+
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(icon);
+        iv.setColorFilter(tint);
+        row.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(14);
+        tv.setTextColor(tint);
+        tv.setTypeface(ResourcesCompat.getFont(this, R.font.poppins_medium));
+        tv.setPadding(dp(14), 0, 0, 0);
+        tv.setSingleLine(true);
+        row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView ct = new TextView(this);
+        ct.setText(String.valueOf(count));
+        ct.setTextSize(11);
+        ct.setTextColor(0xFF7C8291);
+        row.addView(ct);
+
+        row.setOnClickListener(v -> {
+            selected = key;
+            rebuildSelectors();
+            refresh();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(2);
+        navList.addView(row, lp);
+    }
+
+    // ---------- list: home rows or search / category grid ----------
+
+    private static int statusRank(Channel c) {
+        return c.status == Channel.ONLINE ? 0 : c.status == Channel.UNKNOWN ? 1 : 2;
     }
 
     private void refresh() {
@@ -326,16 +423,34 @@ public class MainActivity extends AppCompatActivity
             if (!q.isEmpty() && !c.name.toLowerCase().contains(q) && !c.group.toLowerCase().contains(q)) continue;
             shown.add(c);
         }
-        adapter.notifyDataSetChanged();
 
-        if (getSupportActionBar() != null) {
-            getSupportActionBar().setSubtitle(shown.size() + " channels");
+        boolean homeMode = selected.equals(KEY_ALL) && q.isEmpty();
+        boolean hasContent;
+        if (homeMode) {
+            if (list.getAdapter() != home) {
+                list.setLayoutManager(homeLm);
+                list.setAdapter(home);
+            }
+            List<HomeAdapter.Section> sections = buildSections();
+            home.setSections(sections);
+            hasContent = !sections.isEmpty();
+        } else {
+            if (list.getAdapter() != grid) {
+                list.setLayoutManager(gridLm);
+                list.setAdapter(grid);
+            }
+            Collections.sort(shown, (a, b) -> statusRank(a) - statusRank(b));
+            grid.notifyDataSetChanged();
+            hasContent = !shown.isEmpty();
         }
-        if (shown.isEmpty()) {
+
+        if (!hasContent) {
             if (Updater.get(this).isRunning()) {
                 empty.setText("Downloading and testing channels…\nThis can take a few minutes.");
             } else if (store.all.isEmpty()) {
-                empty.setText("No channels yet.\nOpen Settings (the gear icon) and tap\n\"Download / update channels\".");
+                empty.setText("No channels yet.\nOpen Settings (the gear icon) and tap\n\"Download & update channels\".");
+            } else if (selected.equals(KEY_FAV) && q.isEmpty()) {
+                empty.setText("Your list is empty.\nTap the star on a channel to add it.");
             } else {
                 empty.setText("No channels match.");
             }
@@ -345,31 +460,106 @@ public class MainActivity extends AppCompatActivity
         }
     }
 
-    @Override
-    public void onClick(int position) {
-        hideKeyboard();
-        PlayerActivity.start(this, store.all, shown.get(position));
+    private List<HomeAdapter.Section> buildSections() {
+        List<HomeAdapter.Section> out = new ArrayList<>();
+        if (store.all.isEmpty()) return out;
+
+        List<Channel> recent = store.recent();
+        List<Channel> favs = new ArrayList<>();
+        Channel firstOnline = null;
+        for (Channel c : store.all) {
+            if (c.favorite) favs.add(c);
+            if (firstOnline == null && c.status == Channel.ONLINE) firstOnline = c;
+        }
+
+        Channel hero;
+        String label;
+        if (!recent.isEmpty()) {
+            hero = recent.get(0);
+            label = "Continue Watching";
+        } else {
+            hero = !favs.isEmpty() ? favs.get(0) : firstOnline != null ? firstOnline : store.all.get(0);
+            label = "Featured";
+        }
+        out.add(HomeAdapter.Section.hero(label, hero));
+
+        if (recent.size() > 1) {
+            out.add(HomeAdapter.Section.row("Recently Watched", KEY_RECENT,
+                    new ArrayList<>(recent.subList(1, Math.min(recent.size(), 21)))));
+        }
+        if (!favs.isEmpty()) {
+            out.add(HomeAdapter.Section.row("My List", KEY_FAV, capped(favs)));
+        }
+        for (String g : store.groups()) {
+            List<Channel> rowList = new ArrayList<>();
+            for (Channel c : store.all) if (c.group.equals(g)) rowList.add(c);
+            Collections.sort(rowList, (a, b) -> statusRank(a) - statusRank(b));
+            out.add(HomeAdapter.Section.row(g, g, capped(rowList)));
+        }
+        return out;
     }
 
+    private List<Channel> capped(List<Channel> l) {
+        return l.size() > MAX_ROW ? new ArrayList<>(l.subList(0, MAX_ROW)) : l;
+    }
+
+    // ---------- HomeAdapter / PosterAdapter callbacks ----------
+
     @Override
-    public void onFavorite(int position) {
-        store.toggleFavorite(shown.get(position));
-        rebuildChips();
+    public void onSeeAll(String key) {
+        if (KEY_RECENT.equals(key)) return;
+        selected = key;
+        rebuildSelectors();
         refresh();
     }
 
     @Override
-    public void onLongClick(View anchor, int position) {
-        final Channel c = shown.get(position);
+    public void onPlay(Channel c) {
+        hideKeyboard();
+        PlayerActivity.start(this, store.all, c);
+    }
+
+    @Override
+    public void onClick(Channel c) {
+        onPlay(c);
+    }
+
+    @Override
+    public void onInfo(final Channel c) {
+        String status = c.status == Channel.ONLINE ? "Online"
+                : c.status == Channel.OFFLINE ? "Offline" : "Not checked";
+        new AlertDialog.Builder(this)
+                .setTitle(c.name)
+                .setMessage("Group: " + (c.group.isEmpty() ? "Ungrouped" : c.group)
+                        + "\nStatus: " + status + "\n\n" + c.url)
+                .setPositiveButton("Play", (d, w) -> onPlay(c))
+                .setNeutralButton(c.favorite ? "Remove from My List" : "Add to My List", (d, w) -> {
+                    store.toggleFavorite(c);
+                    rebuildSelectors();
+                    refresh();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    @Override
+    public void onFavorite(Channel c) {
+        store.toggleFavorite(c);
+        rebuildSelectors();
+        refresh();
+    }
+
+    @Override
+    public void onLongClick(View anchor, final Channel c) {
         PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add(0, 1, 0, c.favorite ? "Remove from favorites" : "Add to favorites");
+        pm.getMenu().add(0, 1, 0, c.favorite ? "Remove from My List" : "Add to My List");
         pm.getMenu().add(0, 2, 1, "Copy stream URL");
         pm.getMenu().add(0, 3, 2, "Delete");
         pm.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
                     store.toggleFavorite(c);
-                    rebuildChips();
+                    rebuildSelectors();
                     refresh();
                     break;
                 case 2:
@@ -379,7 +569,7 @@ public class MainActivity extends AppCompatActivity
                     break;
                 case 3:
                     store.remove(c);
-                    rebuildChips();
+                    rebuildSelectors();
                     refresh();
                     break;
             }
@@ -390,15 +580,7 @@ public class MainActivity extends AppCompatActivity
 
     // ---------- menu ----------
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.main_menu, menu);
-        return true;
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        int id = item.getItemId();
+    private boolean handleMenu(int id) {
         if (id == R.id.menu_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
         } else if (id == R.id.menu_url) {
@@ -416,13 +598,13 @@ public class MainActivity extends AppCompatActivity
                     .setMessage("This removes all " + store.all.size() + " saved channels, including favorites.")
                     .setPositiveButton("Delete", (d, w) -> {
                         store.clear();
-                        rebuildChips();
+                        rebuildSelectors();
                         refresh();
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
         } else {
-            return super.onOptionsItemSelected(item);
+            return false;
         }
         return true;
     }
@@ -484,7 +666,7 @@ public class MainActivity extends AppCompatActivity
 
     private View pad(View v) {
         LinearLayout wrap = new LinearLayout(this);
-        int p = (int) (20 * getResources().getDisplayMetrics().density);
+        int p = dp(20);
         wrap.setPadding(p, p / 2, p, 0);
         wrap.addView(v, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -493,7 +675,7 @@ public class MainActivity extends AppCompatActivity
 
     private void addAndCheck(List<Channel> incoming) {
         List<Channel> added = store.addNew(incoming);
-        rebuildChips();
+        rebuildSelectors();
         refresh();
         if (added.isEmpty()) {
             toast("Already saved");

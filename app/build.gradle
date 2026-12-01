@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger()
+
 android {
     namespace 'com.rb.iptvplayer'
     compileSdk 34
@@ -10,11 +12,24 @@ android {
         applicationId 'com.rb.iptvplayer'
         minSdk 24
         targetSdk 34
-        versionCode 4
-        versionName '3.1'
+        versionCode 100 + runNumber
+        versionName '4.0'
+    }
+
+    // Fixed signing key so every new build installs over the previous one
+    signingConfigs {
+        rbiptv {
+            storeFile file('rbiptv.keystore')
+            storePassword 'rbiptv-sign-2026'
+            keyAlias 'rbiptv'
+            keyPassword 'rbiptv-sign-2026'
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.rbiptv
+        }
         release {
             minifyEnabled false
         }
@@ -31,6 +46,7 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
     implementation 'androidx.media3:media3-exoplayer:1.4.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
     implementation 'androidx.media3:media3-exoplayer-dash:1.4.1'

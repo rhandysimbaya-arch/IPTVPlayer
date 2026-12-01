@@ -1,6 +1,7 @@
 package com.rb.iptvplayer;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -11,8 +12,10 @@ import java.io.FileInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -27,11 +30,13 @@ public class ChannelStore {
     }
 
     private final File file;
+    private final SharedPreferences recentPrefs;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     public final List<Channel> all = new ArrayList<>();
 
     private ChannelStore(Context c) {
         file = new File(c.getFilesDir(), "channels.json");
+        recentPrefs = c.getSharedPreferences("recent", Context.MODE_PRIVATE);
         load();
     }
 
@@ -137,6 +142,35 @@ public class ChannelStore {
             return ra != rb ? ra - rb : a.compareToIgnoreCase(b);
         });
         return list;
+    }
+
+    // ---- recently watched ----
+
+    private List<String> recentUrls() {
+        String s = recentPrefs.getString("urls", "");
+        List<String> l = new ArrayList<>();
+        if (!s.isEmpty()) for (String u : s.split("\n")) if (!u.isEmpty()) l.add(u);
+        return l;
+    }
+
+    public void recordPlayed(Channel c) {
+        List<String> urls = recentUrls();
+        urls.remove(c.url);
+        urls.add(0, c.url);
+        while (urls.size() > 20) urls.remove(urls.size() - 1);
+        recentPrefs.edit().putString("urls", android.text.TextUtils.join("\n", urls)).apply();
+    }
+
+    /** Most recently watched first (only channels that are still saved). */
+    public List<Channel> recent() {
+        Map<String, Channel> byUrl = new HashMap<>();
+        for (Channel c : all) byUrl.put(c.url, c);
+        List<Channel> out = new ArrayList<>();
+        for (String u : recentUrls()) {
+            Channel c = byUrl.get(u);
+            if (c != null) out.add(c);
+        }
+        return out;
     }
 
     public String toM3u() {

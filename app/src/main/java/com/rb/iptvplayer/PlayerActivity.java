@@ -278,7 +278,10 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void play(Channel c, boolean forceHls) {
         if (player == null) return;
-        if (!forceHls) triedHls = false;
+        if (!forceHls) {
+            triedHls = false;
+            ChannelStore.get(this).recordPlayed(c);
+        }
         current = c;
         fresh = true;
         searchBox.setText(c.name, false);
