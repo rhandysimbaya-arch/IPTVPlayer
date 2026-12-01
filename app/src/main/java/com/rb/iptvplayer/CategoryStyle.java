@@ -21,7 +21,7 @@ public class CategoryStyle {
 
     public static int color(String g) {
         if (Categorizer.KIDS.equals(g)) return 0xFF29B6F6;
-        if (Categorizer.NEWS.equals(g)) return 0xFF2F80FF;
+        if (Categorizer.NEWS.equals(g)) return 0xFFE50914;
         if (Categorizer.MOVIES.equals(g)) return 0xFF5C6BC0;
         if (Categorizer.ENT.equals(g)) return 0xFF7E57C2;
         if (Categorizer.SPORTS.equals(g)) return 0xFF26A69A;
@@ -31,7 +31,7 @@ public class CategoryStyle {
         if (Categorizer.DOC.equals(g)) return 0xFF42A5F5;
         if (Categorizer.LIFE.equals(g)) return 0xFF26C6DA;
         if (Categorizer.EDU.equals(g)) return 0xFF66BB6A;
-        if (Categorizer.GENERAL.equals(g)) return 0xFF5C7CFA;
+        if (Categorizer.GENERAL.equals(g)) return 0xFFB71C1C;
         return 0xFF78909C;
     }
 
