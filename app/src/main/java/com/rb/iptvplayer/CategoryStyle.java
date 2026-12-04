@@ -35,6 +35,12 @@ public class CategoryStyle {
         return 0xFF78909C;
     }
 
+    /** A stable vivid color for a name (used for radio cards). */
+    public static int hashColor(String s) {
+        float hue = (s.hashCode() & 0x7fffffff) % 360;
+        return android.graphics.Color.HSVToColor(new float[]{hue, 0.62f, 0.80f});
+    }
+
     public static int statusColor(int status) {
         if (status == Channel.ONLINE) return 0xFF2ECC71;
         if (status == Channel.OFFLINE) return 0xFFFF5252;

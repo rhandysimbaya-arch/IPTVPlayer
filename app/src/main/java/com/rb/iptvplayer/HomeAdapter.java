@@ -55,8 +55,15 @@ public class HomeAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final Listener listener;
     private final RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
 
+    private final boolean radio;
+
     public HomeAdapter(Listener l) {
+        this(l, false);
+    }
+
+    public HomeAdapter(Listener l, boolean radio) {
         listener = l;
+        this.radio = radio;
     }
 
     public void setSections(List<Section> s) {
@@ -94,16 +101,19 @@ public class HomeAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         h.title.setText(c.name);
         String status = c.status == Channel.ONLINE ? "Online"
                 : c.status == Channel.OFFLINE ? "Offline" : "Not checked";
-        h.meta.setText((c.group.isEmpty() ? "Ungrouped" : c.group) + "  •  " + status);
+        h.meta.setText(radio
+                ? c.group + (c.info.isEmpty() ? "" : "  •  " + c.info)
+                : (c.group.isEmpty() ? "Ungrouped" : c.group) + "  •  " + status);
+        h.tag.setText(radio ? "● LIVE RADIO" : "● LIVE TV");
 
-        int color = CategoryStyle.color(c.group);
+        int color = radio ? CategoryStyle.hashColor(c.name) : CategoryStyle.color(c.group);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{
                 0xFF101216,
                 ColorUtils.blendARGB(color, 0xFF0E0F12, 0.35f),
                 ColorUtils.blendARGB(color, 0xFF0E0F12, 0.10f)});
         h.bg.setBackground(bg);
-        h.tag.setTextColor(CategoryStyle.statusColor(c.status));
-        PosterAdapter.bindLogo(h.logo, h.icon, c);
+        h.tag.setTextColor(CategoryStyle.statusColor(radio ? Channel.ONLINE : c.status));
+        PosterAdapter.bindLogo(h.logo, h.icon, c, radio);
 
         h.play.setOnClickListener(v -> listener.onPlay(c));
         h.info.setOnClickListener(v -> listener.onInfo(c));
@@ -117,8 +127,8 @@ public class HomeAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (existing instanceof PosterAdapter && ((PosterAdapter) existing).items == s.channels) {
             existing.notifyDataSetChanged();
         } else {
-            int w = h.itemView.getResources().getDimensionPixelSize(R.dimen.poster_w);
-            h.list.setAdapter(new PosterAdapter(s.channels, listener, w));
+            int w = h.itemView.getResources().getDimensionPixelSize(radio ? R.dimen.radio_w : R.dimen.poster_w);
+            h.list.setAdapter(new PosterAdapter(s.channels, listener, w, radio));
         }
     }
 

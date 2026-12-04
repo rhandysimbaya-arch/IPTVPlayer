@@ -156,6 +156,8 @@
             android:orientation="horizontal"
             android:paddingEnd="8dp">
 
+            <include layout="@layout/tabs" />
+
             <ImageButton
                 android:id="@+id/moreBtn"
                 android:layout_width="46dp"

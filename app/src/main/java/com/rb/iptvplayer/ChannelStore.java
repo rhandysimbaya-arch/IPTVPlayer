@@ -24,19 +24,31 @@ import java.util.concurrent.Executors;
 public class ChannelStore {
     private static ChannelStore instance;
 
+    private static ChannelStore radioInstance;
+
     public static synchronized ChannelStore get(Context c) {
-        if (instance == null) instance = new ChannelStore(c.getApplicationContext());
+        if (instance == null) instance = new ChannelStore(c.getApplicationContext(), "channels.json", "recent", false);
         return instance;
     }
+
+    /** Separate saved list for radio stations. */
+    public static synchronized ChannelStore radio(Context c) {
+        if (radioInstance == null)
+            radioInstance = new ChannelStore(c.getApplicationContext(), "radio.json", "recent_radio", true);
+        return radioInstance;
+    }
+
+    private final boolean radio;
 
     private final File file;
     private final SharedPreferences recentPrefs;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     public final List<Channel> all = new ArrayList<>();
 
-    private ChannelStore(Context c) {
-        file = new File(c.getFilesDir(), "channels.json");
-        recentPrefs = c.getSharedPreferences("recent", Context.MODE_PRIVATE);
+    private ChannelStore(Context c, String fileName, String prefsName, boolean radio) {
+        this.radio = radio;
+        file = new File(c.getFilesDir(), fileName);
+        recentPrefs = c.getSharedPreferences(prefsName, Context.MODE_PRIVATE);
         load();
     }
 
@@ -57,6 +69,7 @@ public class ChannelStore {
                 ch.logo = o.optString("logo");
                 ch.userAgent = o.optString("ua");
                 ch.referer = o.optString("ref");
+                ch.info = o.optString("info");
                 ch.favorite = o.optBoolean("fav");
                 ch.custom = o.optBoolean("custom");
                 ch.status = o.optInt("status", Channel.UNKNOWN);
@@ -79,6 +92,7 @@ public class ChannelStore {
                     o.put("logo", ch.logo);
                     o.put("ua", ch.userAgent);
                     o.put("ref", ch.referer);
+                    o.put("info", ch.info);
                     o.put("fav", ch.favorite);
                     o.put("custom", ch.custom);
                     o.put("status", ch.status);
@@ -134,9 +148,10 @@ public class ChannelStore {
     }
 
     public List<String> groups() {
-        Set<String> set = new HashSet<>();
+        Set<String> set = radio ? new java.util.LinkedHashSet<String>() : new HashSet<String>();
         for (Channel c : all) if (!c.group.isEmpty()) set.add(c.group);
         List<String> list = new ArrayList<>(set);
+        if (radio) return list; // keep download order: Philippines first
         java.util.Collections.sort(list, (a, b) -> {
             int ra = Categorizer.rank(a), rb = Categorizer.rank(b);
             return ra != rb ? ra - rb : a.compareToIgnoreCase(b);

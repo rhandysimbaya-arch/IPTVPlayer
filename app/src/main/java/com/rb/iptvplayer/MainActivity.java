@@ -216,6 +216,7 @@ public class MainActivity extends AppCompatActivity implements HomeAdapter.Liste
             }
         });
 
+        Tabs.bind(this, false);
         rebuildSelectors();
         refresh();
     }

@@ -9,6 +9,8 @@ public class Channel {
     public String logo = "";
     public String userAgent = "";
     public String referer = "";
+    /** Extra line shown for radio stations, e.g. "128 kbps · MP3". */
+    public String info = "";
     public boolean favorite = false;
     /** Added or imported by the user; never removed by the automatic cleanup. */
     public boolean custom = false;

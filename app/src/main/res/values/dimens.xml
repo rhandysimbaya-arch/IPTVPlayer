@@ -1,3 +1,4 @@
 <resources>
     <dimen name="poster_w">122dp</dimen>
+    <dimen name="radio_w">140dp</dimen>
 </resources>
